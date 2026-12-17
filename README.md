@@ -1,5 +1,62 @@
 # Лабораторная работа № 4. Нативные библиотеки
 
+## Решение
+
+Библиотека вызывает функции C через Java-интерфейсы с помощью Foreign Function & Memory API. Для запуска нужны JDK 25 и Clang.
+
+```bash
+./gradlew test run
+```
+
+Gradle соберёт [example.c](src/test/native/example.c), запустит [тесты API](src/test/java/org/example/NativeTest.java) и [демонстрацию](src/main/java/org/example/Main.java).
+
+### Публичный API
+
+[`Native.load(String library, Class<T> type)`](src/main/java/org/example/Native.java) принимает имя библиотеки или путь к ней и возвращает объект типа `T`. Интерфейс задаёт сигнатуры функций. По умолчанию имя символа совпадает с именем метода. [`@NativeName`](src/main/java/org/example/NativeName.java) позволяет выбрать другое имя.
+
+```java
+import org.example.Native;
+import org.example.NativeName;
+
+interface Example {
+    double calculate(int a, double b, float c);
+
+    @NativeName("ascii_length")
+    long length(String text);
+}
+
+class Demo {
+    public static void main(String[] args) {
+        Example lib = Native.load(System.getProperty("example.library"), Example.class);
+        System.out.println(lib.calculate(2, 3.5, 4.0f)); // 16.0
+        System.out.println(lib.length("Hello"));        // 5
+    }
+}
+```
+
+При загрузке для каждого абстрактного метода интерфейса [NativeFunction](src/main/java/org/example/NativeFunction.java) строит дескриптор, ищет символ и создаёт `MethodHandle`. Каждый прокси хранит собственную таблицу вызовов. Унаследованные методы поддерживаются, `default`-методы выполняются в Java.
+
+### Преобразование типов
+
+| Java | C | Описание в FFM |
+|---|---|---|
+| `int` | `int32_t` | `JAVA_INT` |
+| `long` | `int64_t` | `JAVA_LONG` |
+| `float` | `float` | `JAVA_FLOAT` |
+| `double` | `double` | `JAVA_DOUBLE` |
+| `void` | `void` | `FunctionDescriptor.ofVoid`, только результат |
+| `String` | `const char *` | `ADDRESS`, только аргумент |
+
+### Ошибки и ограничения
+
+- Если библиотеку нельзя загрузить, символ отсутствует или тип не поддерживается, `Native.load` сразу выбрасывает `IllegalArgumentException`. Реальную сигнатуру C нужно сверять с заголовочным файлом. Неверное объявление может привести к аварийному завершению JVM.
+- Можно передавать ASCII-строки, включая пустую. При передаче `null`, встроенного `\0` или символа вне ASCII прокси выбрасывает `IllegalArgumentException`. Функция C получает копию строки с завершающим нулём. Сохранять её адрес после возврата нельзя.
+- Библиотека использует `Arena.ofAuto()`. Момент освобождения ресурсов зависит от сборщика мусора. Потокобезопасность самих функций зависит от кода C.
+- Поддерживаются функции с фиксированным числом аргументов. Структуры, произвольные указатели, обратные вызовы и возврат строк не реализованы.
+- Для системных вызовов демо и тесты используют `libm.so.6` и `libc.so.6` на Linux с glibc и `/usr/lib/libSystem.B.dylib` на macOS. При запуске вне Gradle нужен параметр JVM `--enable-native-access=ALL-UNNAMED`, а для примера также `-Dexample.library=/абсолютный/путь/к/библиотеке`.
+
+---
+
 ## Цель
 
 Познакомиться с механизмами взаимодействия Java с нативным кодом, Foreign Function & Memory API (FFM) и динамическим связыванием функций. Спроектировать библиотеку, позволяющую вызывать нативные функции через обычные Java-интерфейсы.
@@ -175,13 +232,13 @@ library.length("");      // 0L
 ./gradlew run
 ```
 
-В [Main.java](src/main/java/org/example/Main.java) сигнатура одной функции задана вручную. Программа загружает библиотеку, находит символ `calculate`, создаёт `MethodHandle` и выводит результат вычисления `a + b * c`.
+В [Main.java](src/main/java/org/example/Main.java) программа загружает две библиотеки через `Native.load`. Функция `calculate` вычисляет `a + b * c`, системная функция `sqrt` извлекает квадратный корень из результата, а метод `length` вызывает `ascii_length`.
 
 ```text
 calculate(2, 3.5, 4.0f) = 16.0
+sqrt(16.0) = 4.0
+length("Hello") = 5
 ```
-
-В своём решении определяйте сигнатуру автоматически по методу Java-интерфейса.
 
 | Функция в шаблоне | Что проверить |
 |---|---|
