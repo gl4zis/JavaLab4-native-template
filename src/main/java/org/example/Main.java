@@ -1,27 +1,30 @@
 package org.example;
 
-import java.lang.foreign.Arena;
-import java.lang.foreign.FunctionDescriptor;
-import java.lang.foreign.Linker;
-import java.lang.foreign.SymbolLookup;
-import java.nio.file.Path;
-
-import static java.lang.foreign.ValueLayout.*;
-
 public class Main {
-    public static void main(String[] args) throws Throwable {
-        Path path = Path.of(System.getProperty("example.library"));
-        System.out.println("Тестовая библиотека: " + path);
+    interface ExampleLibrary {
+        double calculate(int a, double b, float c);
 
-        try (var arena = Arena.ofConfined()) {
-            var library = SymbolLookup.libraryLookup(path, arena);
-            var address = library.find("calculate").orElseThrow();
+        @NativeName("ascii_length")
+        long length(String text);
+    }
 
-            var signature = FunctionDescriptor.of(JAVA_DOUBLE, JAVA_INT, JAVA_DOUBLE, JAVA_FLOAT);
-            var calculate = Linker.nativeLinker().downcallHandle(address, signature);
+    interface MathLibrary {
+        double sqrt(double x);
+    }
 
-            double result = (double) calculate.invokeExact(2, 3.5, 4.0f);
-            System.out.println("calculate(2, 3.5, 4.0f) = " + result);
-        }
+    public static void main(String[] args) {
+        var example = Native.load(System.getProperty("example.library"), ExampleLibrary.class);
+        String libm = System.getProperty("os.name").startsWith("Mac")
+                ? "/usr/lib/libSystem.B.dylib" : "libm.so.6";
+        var math = Native.load(libm, MathLibrary.class);
+
+        System.out.println("example lib = " + example);
+        System.out.println("math lib = " + math);
+        System.out.println();
+
+        double result = example.calculate(2, 3.5, 4.0f);
+        System.out.println("calculate(2, 3.5, 4.0f) = " + result);
+        System.out.println("sqrt(" + result + ") = " + math.sqrt(result));
+        System.out.println("length(\"Hello\") = " + example.length("Hello"));
     }
 }
